@@ -19,6 +19,22 @@ tls:
       # surface, no downgrade negotiation. 1-RTT handshakes.
       minVersion: VersionTLS13
 
+      # curvePreferences is deliberately unset. With no list, Go's crypto/tls
+      # offers the post-quantum hybrid X25519MLKEM768 (and SecP256r1MLKEM768)
+      # first and falls back to classical X25519/P-256 for clients without it.
+      # Setting ANY list replaces those defaults, so a typical hardening list
+      # (X25519, CurveP256, ...) would silently turn post-quantum off.
+      # GODEBUG=tlsmlkem=0 in the container environment would do the same.
+      #
+      # Don't make it post-quantum-only either: TV/set-top Jellyfin apps and
+      # older Android clients don't support ML-KEM and would fail to connect.
+      # Only the key exchange is post-quantum (stops "record now, decrypt
+      # later"); the Let's Encrypt certificate is still ECDSA P-256.
+      #
+      # Verify (should print "Negotiated TLS1.3 group: X25519MLKEM768"):
+      #   echo | openssl s_client -connect <host>:443 -servername <fqdn> \
+      #     -groups X25519MLKEM768 | grep Negotiated
+
       # Reject the handshake when the client sends no SNI, or an SNI matching
       # none of the loaded certificates, instead of falling back to the default
       # (self-signed) certificate. This stops https://<server-ip>/ and
