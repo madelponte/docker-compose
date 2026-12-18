@@ -4,3 +4,7 @@ secrets/
 *.pem
 acme.json
 htpasswd
+
+# Fedora CoreOS: generated Ignition and your local SSH key
+coreos/*.ign
+coreos/ssh/

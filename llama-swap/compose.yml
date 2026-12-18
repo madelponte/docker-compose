@@ -1,0 +1,33 @@
+services:
+  llama-swap:
+    image: ghcr.io/madelponte/llama-halo-swap:unified-vulkan
+    container_name: llama-swap
+    restart: unless-stopped
+    env_file:
+      - ./env/llama-swap.env
+    security_opt:
+      - seccomp:unconfined
+      - no-new-privileges:true
+    labels:
+      - "traefik.http.routers.llama-swap.rule=Host(`api.ai.mdelponte.com`)"
+      - "traefik.http.routers.llama-swap.entrypoints=websecure"
+      - "traefik.http.routers.llama-swap.tls=true"
+      - "traefik.http.routers.llama-swap.tls.certresolver=cloudflare"
+      - "traefik.enable=true"
+      - "traefik.http.routers.llama-swap.middlewares=lan-only@file"
+      - "traefik.http.services.llama-swap.loadbalancer.server.port=8080"
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - video
+    volumes:
+      - /opt/models:/models
+      - /srv/llama-swap/config.yaml:/etc/llama-swap/config/config.yaml:ro
+    networks:
+      - ainet
+
+networks:
+  ainet:
+    external: true
+    name: ainet
