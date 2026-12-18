@@ -64,17 +64,6 @@ services:
     networks:
       - ainet
 
-  flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
-    container_name: flaresolverr
-    security_opt:
-      - no-new-privileges:true
-    env_file:
-      - ./env/flaresolverr.env
-    restart: unless-stopped
-    networks:
-      - ainet
-
 networks:
   ainet:
     external: true

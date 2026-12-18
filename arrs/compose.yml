@@ -183,6 +183,7 @@ services:
     restart: unless-stopped
     networks:
       - arrs
+      - ainet
 
   #nzbget:
   #  image: docker.io/linuxserver/nzbget:latest
@@ -228,3 +229,6 @@ networks:
   arrs:
     external: true
     name: arrs
+  ainet:
+    external: true
+    name: ainet
