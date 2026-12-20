@@ -1,0 +1,153 @@
+# Sure: self-hosted personal finance (community fork of Maybe Finance).
+# Adapted from https://github.com/we-promise/sure/blob/main/compose.example.yml
+#
+# First start, on the host:
+#   1. ../scripts/ensure-networks.sh, then `docker compose up -d` in ../traefik
+#      so Traefik joins edge-sure.
+#   2. Create .env from .env.example (instructions at the top of that file).
+#   3. sudo install -d -o 1000 -g 1000 /srv/sure/storage   # the app runs as uid 1000
+#   4. docker compose up -d, open https://sure.mdelponte.com and create your
+#      account, then Settings > Self-Hosting > Onboarding > Closed.
+#
+# Keep a copy of .env somewhere safe: its keys are the only way to decrypt the
+# bank connections stored in the database. The backup service copies it too.
+
+x-db-env: &db_env
+  POSTGRES_USER: ${POSTGRES_USER:-sure_user}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in sure/.env}
+  POSTGRES_DB: ${POSTGRES_DB:-sure_production}
+
+x-app: &app
+  image: ghcr.io/we-promise/sure:${SURE_IMAGE_TAG:-stable}
+  restart: unless-stopped
+  # All of .env reaches the app (AI provider, SimpleFIN, SMTP, ...), so new
+  # settings don't also need a line here, unlike upstream's example.
+  env_file: .env
+  environment:
+    # These take precedence over .env.
+    <<: *db_env
+    SECRET_KEY_BASE: ${SECRET_KEY_BASE:?Set SECRET_KEY_BASE in sure/.env}
+    SELF_HOSTED: "true"
+    # Traefik terminates TLS and redirects HTTP to HTTPS.
+    RAILS_ASSUME_SSL: "true"
+    RAILS_FORCE_SSL: "false"
+    APP_DOMAIN: sure.mdelponte.com
+    ALLOWED_HOSTS: sure.mdelponte.com
+    ALLOWED_ORIGINS: https://sure.mdelponte.com
+    DB_HOST: db
+    DB_PORT: "5432"
+    REDIS_URL: redis://redis:6379/1
+  volumes:
+    - /srv/sure/storage:/rails/storage
+  security_opt:
+    - no-new-privileges:true
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  web:
+    <<: *app
+    container_name: sure-web
+    #ports:
+    #  - 3000:3000
+    labels:
+      - "traefik.http.routers.sure.rule=Host(`sure.mdelponte.com`)"
+      - "traefik.http.routers.sure.entrypoints=websecure"
+      - "traefik.http.routers.sure.tls=true"
+      - "traefik.http.routers.sure.tls.certresolver=cloudflare"
+      - "traefik.enable=true"
+      - "traefik.http.routers.sure.middlewares=lan-only@file"
+      - "traefik.http.services.sure.loadbalancer.server.port=3000"
+      # web is on two networks; Traefik can only reach it on this one.
+      - "traefik.docker.network=edge-sure"
+    networks:
+      - edge-sure
+      - backend
+
+  worker:
+    <<: *app
+    container_name: sure-worker
+    command: bundle exec sidekiq
+    # Sidekiq waits up to 25s for running jobs (bank syncs, AI batches) on stop.
+    stop_grace_period: 30s
+    networks:
+      # edge-sure only for outbound traffic: SimpleFIN, the LLM, market data.
+      # No traefik labels, so nothing routes to it.
+      - edge-sure
+      - backend
+
+  db:
+    # Postgres 18+ keeps its data under /var/lib/postgresql/<major>/docker, so a
+    # new major version starts with an EMPTY database. Upgrade with Sure's
+    # docs/hosting/docker.md "PostgreSQL major version upgrades", not by
+    # changing this tag.
+    image: docker.io/library/postgres:18
+    container_name: sure-db
+    restart: unless-stopped
+    environment: *db_env
+    volumes:
+      - /srv/sure/postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
+  redis:
+    image: docker.io/library/redis:8
+    container_name: sure-redis
+    restart: unless-stopped
+    volumes:
+      - /srv/sure/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
+  backup:
+    # Daily: database dump, uploaded files, and this folder's .env + compose.yml
+    # into $BACKUP_DIR/<version>/<timestamp>-scheduled/.
+    #   Backup now: docker compose run --rm backup create
+    #   Restore:    see "Backups, upgrades and rollbacks" in Sure's docker.md
+    image: ghcr.io/we-promise/sure:${SURE_IMAGE_TAG:-stable}
+    container_name: sure-backup
+    restart: unless-stopped
+    # Root so it can write the host's backup folder; uploads keep their owner.
+    user: "0"
+    entrypoint: ["bin/sure-backup"]
+    environment:
+      <<: *db_env
+      POSTGRES_HOST: db
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 2 * * *}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+    volumes:
+      - ${BACKUP_DIR:-/srv/sure/backups}:/backups
+      - /srv/sure/storage:/rails/storage
+      - .:/config:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
+networks:
+  edge-sure:
+    external: true
+    name: edge-sure
+  # db and redis live only here: no route to Traefik or the internet.
+  backend:
+    internal: true
