@@ -21,7 +21,6 @@ networks=(
   edge-jellyfin
   edge-mealie
   edge-unifi
-  firefly_iii
 )
 
 for n in "${networks[@]}"; do
