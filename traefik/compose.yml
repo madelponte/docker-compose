@@ -75,7 +75,6 @@ services:
       - edge-homeassistant
       - edge-jellyfin
       - edge-mealie
-      - edge-sure
       - edge-unifi
 
 # Traefik joins one network per backend stack (created by scripts/ensure-networks.sh)
@@ -112,9 +111,6 @@ networks:
   edge-mealie:
     external: true
     name: edge-mealie
-  edge-sure:
-    external: true
-    name: edge-sure
   edge-unifi:
     external: true
     name: edge-unifi

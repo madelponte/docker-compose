@@ -20,7 +20,6 @@ networks=(
   edge-homeassistant
   edge-jellyfin
   edge-mealie
-  edge-sure
   edge-unifi
 )
 
