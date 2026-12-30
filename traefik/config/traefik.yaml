@@ -25,7 +25,7 @@ entryPoints:
     transport:
       respondingTimeouts:
         readTimeout: 600s
-        writeTimeout: 600s
+        writeTimeout: 1800s
         idleTimeout: 600s
 
 certificatesResolvers:
